@@ -76,6 +76,7 @@ int main() {
  
         prevFrame = cur;
         havePrev = true;
+        }
 
     return 0;
 }
