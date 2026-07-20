@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Flaky Network — Design Summary</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --text: #e7ecf3;
+      --muted: #9aa8bc;
+      --accent: #3d9cfd;
+      --ok: #3ecf8e;
+      --line: #2a3548;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      background: radial-gradient(1200px 600px at 10% -10%, #1c3a5f 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    main { max-width: 880px; margin: 0 auto; padding: 48px 24px 80px; }
+    h1 { font-size: 2rem; letter-spacing: -0.02em; margin: 0 0 8px; }
+    h2 { margin-top: 2.2rem; font-size: 1.25rem; color: var(--accent); }
+    p, li { color: var(--muted); }
+    .lead { font-size: 1.05rem; color: var(--text); max-width: 42em; }
+    .tag {
+      display: inline-block;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      color: var(--ok);
+      margin-bottom: 16px;
+    }
+    .arch {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 20px;
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 0.85rem;
+      color: var(--text);
+      overflow-x: auto;
+      white-space: pre;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 8px;
+      font-size: 0.95rem;
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      padding: 10px 8px;
+    }
+    th { color: var(--text); font-weight: 600; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="tag">VALID on profiles A &amp; B · grade delay_ms = 100</div>
+  <h1>The Flaky Network — Architecture &amp; Design</h1>
+  <p class="lead">
+    Real-time 20&nbsp;ms frames cross a hostile UDP relay that drops, delays,
+    reorders, and duplicates packets. The sender and receiver cooperate to keep
+    deadline misses ≤&nbsp;1% and bandwidth overhead ≤&nbsp;2.0× while minimizing
+    playout delay.
+  </p>
+
+  <h2>System path</h2>
+  <div class="arch">harness source :47010
+        │  (seq32 + 160B payload)
+        ▼
+     YOUR SENDER
+        │  wire: seq16 + 160B  (≈1.97 copies / frame)
+        ▼
+   relay :47001 → impair → :47002
+        │
+        ▼
+    YOUR RECEIVER
+        │  (seq32 + 160B to player)
+        ▼
+  harness player :47020
+     deadline = t0 + delay_ms + i·20ms</div>
+
+  <h2>Why the baseline fails</h2>
+  <p>
+    The naive forward-once path turns every relay drop into a playout miss.
+    At 2–5% loss that is already above the 1% VALID cap, before jitter even
+    pushes late arrivals past the deadline.
+  </p>
+
+  <h2>Design choices</h2>
+  <table>
+    <tr><th>Problem</th><th>Mechanism</th><th>Reason</th></tr>
+    <tr>
+      <td>Random loss</td>
+      <td>Send each frame twice (proactive redundancy)</td>
+      <td>Independent drops ⇒ miss ≈ p² (e.g. 5% → ~0.25%)</td>
+    </tr>
+    <tr>
+      <td>2.0× byte budget</td>
+      <td>2-byte wire seq + skip every 39th duplicate</td>
+      <td>2×164B would be 2.05×; compact header stays ≤2.0×</td>
+    </tr>
+    <tr>
+      <td>Jitter / delay spikes</td>
+      <td>Back-to-back copies + ASAP deliver</td>
+      <td>Two delay draws; first good copy wins before deadline</td>
+    </tr>
+    <tr>
+      <td>Reorder / network dups</td>
+      <td>Receiver dedupe set + 16-bit seq unwrap</td>
+      <td>Player only needs each seq once, before deadline</td>
+    </tr>
+    <tr>
+      <td>Retransmit RTT cost</td>
+      <td>Avoided NACK as primary recovery</td>
+      <td>Request+reply each cross the flaky path; needs large delay_ms</td>
+    </tr>
+  </table>
+
+  <h2>Wire format (student path only)</h2>
+  <p>
+    Media datagram: <code>uint16_be seq</code> + <code>160</code> payload bytes
+    (162 bytes). Harness legs stay <code>uint32_be seq</code> + 160 bytes.
+    Feedback ports are bound but unused in this design.
+  </p>
+
+  <h2>Measured results (30&nbsp;s)</h2>
+  <table>
+    <tr><th>Profile</th><th>delay_ms</th><th>Miss</th><th>Overhead</th><th>Result</th></tr>
+    <tr><td>A (2% loss, 10–40&nbsp;ms)</td><td>40</td><td>0.87%</td><td>2.00×</td><td>VALID</td></tr>
+    <tr><td>B (5% loss, 20–80&nbsp;ms)</td><td>80</td><td>0.67%</td><td>2.00×</td><td>VALID</td></tr>
+  </table>
+  <p>
+    Recommended grading delay: <strong>100&nbsp;ms</strong> — clears practice
+    ceilings with margin for scheduling and unseen jitter.
+  </p>
+
+  <h2>What breaks it</h2>
+  <p>
+    Long Gilbert–Elliott burst losses that erase both back-to-back copies of the
+    same frame; one-way delay distributions with mass above ~100&nbsp;ms; or any
+    hidden profile that forces more than ~2× bytes for adequate redundancy.
+  </p>
+</main>
+</body>
+</html>
