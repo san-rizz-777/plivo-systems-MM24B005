@@ -14,3 +14,27 @@
  * as long as it's still before its own deadline); duplicates (from the
  * relay itself, or from our own redundant slot) are silently dropped.
  */
+
+#include <arpa/inet.h>
+#include <cstdint>
+#include <cstring>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <cstdio>
+
+
+#pragma pack(push, 1)
+struct WireFrame {
+    uint32_t seq;                 // big-endian on the wire
+    unsigned char payload[160];
+};
+struct Packet {
+    WireFrame cur;
+    WireFrame prev;
+};
+#pragma pack(pop)
+ 
+static_assert(sizeof(WireFrame) == 164, "WireFrame must be 164 bytes");
+static_assert(sizeof(Packet) == 328, "Packet must be 328 bytes");
+
+
