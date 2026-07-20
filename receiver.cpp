@@ -60,6 +60,23 @@ int main() {
     bool havePrev = false;
 
 
+        for (;;) {
+        ssize_t n = recvfrom(in_fd, buf, sizeof buf, 0, nullptr, nullptr);
+        if (n != 164) continue;  // malformed / not a harness frame, drop it
+ 
+        WireFrame cur{};
+        memcpy(&cur.seq, buf, 4);        // keep on-wire bytes as-is (already BE)
+        memcpy(cur.payload, buf + 4, 160);
+ 
+        Packet pkt{};
+        pkt.cur = cur;
+        pkt.prev = havePrev ? prevFrame : cur;  // first frame: duplicate itself
+ 
+        sendto(out_fd, &pkt, sizeof pkt, 0, (sockaddr *)&relay, sizeof relay);
+ 
+        prevFrame = cur;
+        havePrev = true;
+
     return 0;
 }
  
