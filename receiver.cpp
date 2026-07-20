@@ -40,3 +40,36 @@ struct Packet {
 };
 #pragma pack(pop)
 
+int main() {
+    int in_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in in_addr{};
+    in_addr.sin_family = AF_INET;
+    in_addr.sin_port = htons(47002);
+    in_addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+    if (bind(in_fd, (sockaddr *)&in_addr, sizeof in_addr) < 0) {
+        perror("bind 47002");
+        return 1;
+    }
+ 
+    int out_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in player{};
+    player.sin_family = AF_INET;
+    player.sin_port = htons(47020);
+    player.sin_addr.s_addr = inet_addr("127.0.0.1");
+ 
+    std::unordered_set<uint32_t> forwarded;
+    forwarded.reserve(8192);
+ 
+    auto tryForward = [&](const WireFrame &wf) {
+        uint32_t seq = ntohl(wf.seq);
+        if (!forwarded.insert(seq).second) return;  // already sent this seq
+        unsigned char out[164];
+        uint32_t seq_be = htonl(seq);
+        memcpy(out, &seq_be, 4);
+        memcpy(out + 4, wf.payload, 160);
+        sendto(out_fd, out, sizeof out, 0, (sockaddr *)&player, sizeof player);
+    };
+ 
+
+    return 0;
+}
