@@ -1,5 +1,5 @@
-CXX = g++
-CXXFLAGS = -O2 -std=c++17 -Wall -Wextra
+CXX ?= c++
+CXXFLAGS ?= -O2 -Wall -Wextra -std=c++17
 
 all: sender receiver
 
