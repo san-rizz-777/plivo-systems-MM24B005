@@ -70,6 +70,18 @@ int main() {
         sendto(out_fd, out, sizeof out, 0, (sockaddr *)&player, sizeof player);
     };
  
+unsigned char buf[2048];
+    for (;;) {
+        ssize_t n = recvfrom(in_fd, buf, sizeof buf, 0, nullptr, nullptr);
+        if (n != (ssize_t)sizeof(Packet)) continue;  // malformed, drop
+ 
+        Packet pkt{};
+        memcpy(&pkt, buf, sizeof pkt);
+ 
+        tryForward(pkt.cur);   // newest first: minimizes latency
+        tryForward(pkt.prev);  // recovers a frame lost on its first trip
+    }
+
 
     return 0;
 }
