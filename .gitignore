@@ -1,5 +1,0 @@
-profiles/
-*.py
-__pycache__/
-*.json
-*.exe
