@@ -38,3 +38,28 @@ static_assert(sizeof(WireFrame) == 164, "WireFrame must be 164 bytes");
 static_assert(sizeof(Packet) == 328, "Packet must be 328 bytes");
 
 
+int main() {
+    int in_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in in_addr{};
+    in_addr.sin_family = AF_INET;
+    in_addr.sin_port = htons(47010);
+    in_addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+    if (bind(in_fd, (sockaddr *)&in_addr, sizeof in_addr) < 0) {
+        perror("bind 47010");
+        return 1;
+    }
+ 
+    int out_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in relay{};
+    relay.sin_family = AF_INET;
+    relay.sin_port = htons(47001);
+    relay.sin_addr.s_addr = inet_addr("127.0.0.1");
+ 
+    unsigned char buf[2048];
+    WireFrame prevFrame{};
+    bool havePrev = false;
+
+
+    return 0;
+}
+ 
